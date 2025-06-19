@@ -413,22 +413,65 @@ export const getUserNotifications = onCall(async (request) => {
 
   try {
     const userDoc = await db.collection("users").doc(uid).get();
-    const userData = userDoc.data() as UserProfile;
+    let userRole = "all"; // Default role if no profile exists
 
-    // Get notifications for user's role or all users
-    const notificationsSnapshot = await db.collection("notifications")
-      .where("isActive", "==", true)
-      .where("targetRole", "in", [userData.role, "all"])
-      .orderBy("createdAt", "desc")
-      .limit(10)
-      .get();
+    if (userDoc.exists) {
+      const userData = userDoc.data() as UserProfile;
+      userRole = userData.role;
+    } else {
+      // Create a default user profile if it doesn't exist
+      const defaultProfile: UserProfile = {
+        firstName: "New",
+        lastName: "User",
+        address: "",
+        role: "Student", // Default role
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
 
-    const notifications = notificationsSnapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }));
+      await db.collection("users").doc(uid).set(defaultProfile);
+      userRole = defaultProfile.role;
+      logger.info(`Created default profile for user: ${uid}`);
+    }
 
-    return {notifications};
+    // Simplified query while indexes are building - just get recent notifications
+    try {
+      // Try the complex query first (with indexes)
+      const notificationsSnapshot = await db.collection("notifications")
+        .where("isActive", "==", true)
+        .where("targetRole", "in", [userRole, "all"])
+        .orderBy("createdAt", "desc")
+        .limit(10)
+        .get();
+
+      const notifications = notificationsSnapshot.docs.map((doc) => ({
+        id: doc.id,
+        ...doc.data(),
+      }));
+
+      return {notifications};
+    } catch (indexError) {
+      logger.warn("Index not ready, using fallback query", indexError);
+
+      // Fallback: simple query without complex filtering
+      const notificationsSnapshot = await db.collection("notifications")
+        .where("isActive", "==", true)
+        .orderBy("createdAt", "desc")
+        .limit(10)
+        .get();
+
+      // Filter in memory for now
+      const allNotifications = notificationsSnapshot.docs.map((doc) => ({
+        id: doc.id,
+        ...doc.data(),
+      }));
+
+      const filteredNotifications = allNotifications.filter((notification: any) =>
+        notification.targetRole === "all" || notification.targetRole === userRole
+      );
+
+      return {notifications: filteredNotifications};
+    }
   } catch (error) {
     logger.error("Error getting notifications:", error);
     throw new Error("Failed to get notifications");
