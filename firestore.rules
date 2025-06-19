@@ -1,18 +1,139 @@
-rules_version='2'
+rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function getUserRole() {
+      return request.auth.token.role;
+    }
+    
+    function isAdmin() {
+      return isAuthenticated() && getUserRole() == 'Administrator';
+    }
+    
+    function isTeacher() {
+      return isAuthenticated() && getUserRole() == 'Teacher';
+    }
+    
+    function isStudent() {
+      return isAuthenticated() && getUserRole() == 'Student';
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    function isTeacherOrAdmin() {
+      return isTeacher() || isAdmin();
+    }
+    
+    // Users collection - profile data
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if isOwner(userId) || isAdmin();
+      allow create: if isAuthenticated();
+    }
+    
+    // Teachers collection - teacher-specific data
+    match /teachers/{teacherId} {
+      allow read: if isTeacherOrAdmin() || isOwner(teacherId);
+      allow write: if isAdmin() || isOwner(teacherId);
+      allow create: if isAdmin();
+    }
+    
+    // Students collection - student-specific data
+    match /students/{studentId} {
+      allow read: if isTeacherOrAdmin() || isOwner(studentId);
+      allow write: if isAdmin() || (isTeacher() && 
+        // Teachers can only update certain fields
+        request.writeFields.hasOnly(['enrolledCourses', 'updatedAt'])
+      );
+      allow create: if isAdmin();
+    }
+    
+    // Courses collection - course data
+    match /courses/{courseId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin() || (isTeacher() && 
+        // Teachers can only edit their own courses
+        resource.data.teacherId == request.auth.uid
+      );
+      allow create: if isTeacherOrAdmin();
+    }
+    
+    // Notifications collection - system notifications
+    match /notifications/{notificationId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+      allow create: if isAdmin();
+    }
+    
+    // Grades collection - student grades
+    match /grades/{gradeId} {
+      allow read: if isAuthenticated() && (
+        isAdmin() || 
+        (isTeacher() && resource.data.teacherId == request.auth.uid) ||
+        (isStudent() && resource.data.studentId == request.auth.uid)
+      );
+      allow write: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
+      allow create: if isTeacherOrAdmin();
+    }
+    
+    // Attendance collection - attendance records
+    match /attendance/{attendanceId} {
+      allow read: if isAuthenticated() && (
+        isAdmin() || 
+        (isTeacher() && resource.data.teacherId == request.auth.uid) ||
+        (isStudent() && resource.data.studentId == request.auth.uid)
+      );
+      allow write: if isTeacherOrAdmin();
+      allow create: if isTeacherOrAdmin();
+    }
+    
+    // Assignments collection - course assignments
+    match /assignments/{assignmentId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
+      allow create: if isTeacherOrAdmin();
+    }
+    
+    // Submissions collection - assignment submissions
+    match /submissions/{submissionId} {
+      allow read: if isAuthenticated() && (
+        isAdmin() || 
+        (isTeacher() && resource.data.teacherId == request.auth.uid) ||
+        (isStudent() && resource.data.studentId == request.auth.uid)
+      );
+      allow write: if isStudent() && resource.data.studentId == request.auth.uid;
+      allow create: if isStudent();
+    }
+    
+    // Messages collection - internal messaging
+    match /messages/{messageId} {
+      allow read: if isAuthenticated() && (
+        resource.data.senderId == request.auth.uid ||
+        resource.data.recipientId == request.auth.uid ||
+        isAdmin()
+      );
+      allow write: if isAuthenticated() && resource.data.senderId == request.auth.uid;
+      allow create: if isAuthenticated();
+    }
+    
+    // Events collection - school events and calendar
+    match /events/{eventId} {
+      allow read: if isAuthenticated();
+      allow write: if isTeacherOrAdmin();
+      allow create: if isTeacherOrAdmin();
+    }
+    
+    // Default deny rule for any other collections
     match /{document=**} {
-      // This rule allows anyone with your database reference to view, edit,
-      // and delete all data in your database. It is useful for getting
-      // started, but it is configured to expire after 30 days because it
-      // leaves your app open to attackers. At that time, all client
-      // requests to your database will be denied.
-      //
-      // Make sure to write security rules for your app before that time, or
-      // else all client requests to your database will be denied until you
-      // update your rules.
-      allow read, write: if request.time < timestamp.date(2025, 7, 19);
+      allow read, write: if false;
     }
   }
 }

@@ -212,10 +212,6 @@ firebase deploy --project staging
 4. Document new functions and APIs
 5. Test with emulators before deployment
 
-## 📄 License
-
-This project is licensed under the MIT License.
-
 ---
 
 **EdVerse Backend** - Powering education with Firebase 🔥 
