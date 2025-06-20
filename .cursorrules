@@ -1,0 +1,103 @@
+````yaml
+# Phase 1: Backend Firebase Services .cursorrules
+
+# Code Style and Structure
+- All backend code in TypeScript with `strict` mode enabled.
+- Organize Cloud Functions in `src/functions/` by domain:
+  - Phase 1 only implements `auth` functions (e.g. `assignRole`).
+  - Filename matches export name (e.g. `src/functions/auth/assignRole.ts`).
+- One named export per file:  
+  ```ts
+  export const assignRole = functions.https.onCall(async (data, ctx) => { … });
+````
+
+* Shared utilities (e.g. logger, validators) live in `src/functions/lib/`.
+
+# Project Configuration
+
+* Use absolute imports from `src/functions/` (configure `tsconfig.json` paths).
+* Initialize Firebase Admin SDK once in `src/functions/lib/firebase.ts`:
+
+  ```ts
+  import * as admin from 'firebase-admin';
+  admin.initializeApp();
+  export const db = admin.firestore();
+  ```
+* Store secrets (Stripe, Twilio) in environment config (`firebase functions:config:set …`).
+
+# TypeScript Usage
+
+* Prefer `interface` over `any`; avoid untyped code.
+* Explicitly type all function parameters and return values.
+* Use string-literal unions instead of enums (e.g. `'student' | 'instructor'`).
+
+# Firebase Integration
+
+* Phase 1 uses only `https.onCall` functions for authenticated RPCs.
+* In each `onCall`, validate `ctx.auth` before business logic:
+
+  ```ts
+  if (!ctx.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'Must be signed in');
+  }
+  ```
+* Centralize Firestore collection names in `src/functions/lib/collections.ts`.
+
+# Firestore Schema (Phase 1)
+
+* Collections:
+
+  * `instructorInvites/{code}`
+  * `users/{uid}`
+* Define path constants:
+
+  ```ts
+  export const INVITES = 'instructorInvites';
+  export const USERS   = 'users';
+  ```
+
+# Error Handling
+
+* Wrap logic in `try/catch` and throw `HttpsError` with appropriate code:
+
+  ```ts
+  try { … }
+  catch (err) {
+    logger.error('assignRole failed', { error: err });
+    throw new functions.https.HttpsError('internal', 'Role assignment failed');
+  }
+  ```
+
+# Testing
+
+* Write Jest tests in `src/functions/__tests__/auth/assignRole.test.ts`.
+* Use Firebase Emulator Suite to run functions and Firestore locally.
+* Mock `context.auth` and Firestore in unit tests.
+
+# CI/CD
+
+* GitHub Actions for `src/functions/`:
+
+  1. Checkout & install
+  2. Run `npm run lint:functions` → fail on warnings
+  3. Run Jest tests → fail on <90% coverage
+  4. Build TS (`tsc --build functions/tsconfig.json`)
+  5. Deploy to dev on `main` merge:
+
+     ```bash
+     firebase deploy --only functions --project $DEV_PROJECT
+     ```
+
+# Documentation
+
+* Each function file begins with a TSDoc comment describing:
+
+  * Trigger type (`https.onCall`)
+  * Expected input & output
+  * Permission requirements
+* Maintain `docs/functions.md` with:
+
+  * Auth function list
+  * Firestore schema overview
+  * Emulator & deploy instructions
+
