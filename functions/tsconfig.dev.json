@@ -1,5 +1,7 @@
 {
-  "include": [
-    ".eslintrc.js"
-  ]
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noImplicitReturns": false,
+    "noUnusedLocals": false
+  }
 }
