@@ -16,9 +16,9 @@ service cloud.firestore {
       return isAuthenticated() && getUserRole() == 'Administrator';
     }
     
-    function isTeacher() {
-      return isAuthenticated() && getUserRole() == 'Teacher';
-    }
+    function isInstructor() {
+  return isAuthenticated() && getUserRole() == 'Instructor';
+}
     
     function isStudent() {
       return isAuthenticated() && getUserRole() == 'Student';
@@ -28,9 +28,9 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
     
-    function isTeacherOrAdmin() {
-      return isTeacher() || isAdmin();
-    }
+    function isInstructorOrAdmin() {
+  return isInstructor() || isAdmin();
+}
     
     // Users collection - profile data
     match /users/{userId} {
@@ -39,18 +39,18 @@ service cloud.firestore {
       allow create: if isAuthenticated();
     }
     
-    // Teachers collection - teacher-specific data
-    match /teachers/{teacherId} {
-      allow read: if isTeacherOrAdmin() || isOwner(teacherId);
-      allow write: if isAdmin() || isOwner(teacherId);
+    // Instructors collection - instructor-specific data
+    match /instructors/{instructorId} {
+      allow read: if isInstructorOrAdmin() || isOwner(instructorId);
+      allow write: if isAdmin() || isOwner(instructorId);
       allow create: if isAdmin();
     }
     
     // Students collection - student-specific data
     match /students/{studentId} {
-      allow read: if isTeacherOrAdmin() || isOwner(studentId);
-      allow write: if isAdmin() || (isTeacher() && 
-        // Teachers can only update certain fields
+      allow read: if isInstructorOrAdmin() || isOwner(studentId);
+      allow write: if isAdmin() || (isInstructor() && 
+        // Instructors can only update certain fields
         request.writeFields.hasOnly(['enrolledCourses', 'updatedAt'])
       );
       allow create: if isAdmin();
@@ -59,11 +59,11 @@ service cloud.firestore {
     // Courses collection - course data
     match /courses/{courseId} {
       allow read: if isAuthenticated();
-      allow write: if isAdmin() || (isTeacher() && 
-        // Teachers can only edit their own courses
-        resource.data.teacherId == request.auth.uid
+      allow write: if isAdmin() || (isInstructor() && 
+        // Instructors can only edit their own courses
+        resource.data.instructorId == request.auth.uid
       );
-      allow create: if isTeacherOrAdmin();
+      allow create: if isInstructorOrAdmin();
     }
     
     // Notifications collection - system notifications
@@ -77,36 +77,36 @@ service cloud.firestore {
     match /grades/{gradeId} {
       allow read: if isAuthenticated() && (
         isAdmin() || 
-        (isTeacher() && resource.data.teacherId == request.auth.uid) ||
+        (isInstructor() && resource.data.instructorId == request.auth.uid) ||
         (isStudent() && resource.data.studentId == request.auth.uid)
       );
-      allow write: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
-      allow create: if isTeacherOrAdmin();
+      allow write: if isAdmin() || (isInstructor() && resource.data.instructorId == request.auth.uid);
+      allow create: if isInstructorOrAdmin();
     }
     
     // Attendance collection - attendance records
     match /attendance/{attendanceId} {
       allow read: if isAuthenticated() && (
         isAdmin() || 
-        (isTeacher() && resource.data.teacherId == request.auth.uid) ||
+        (isInstructor() && resource.data.instructorId == request.auth.uid) ||
         (isStudent() && resource.data.studentId == request.auth.uid)
       );
-      allow write: if isTeacherOrAdmin();
-      allow create: if isTeacherOrAdmin();
+      allow write: if isInstructorOrAdmin();
+      allow create: if isInstructorOrAdmin();
     }
     
     // Assignments collection - course assignments
     match /assignments/{assignmentId} {
       allow read: if isAuthenticated();
-      allow write: if isAdmin() || (isTeacher() && resource.data.teacherId == request.auth.uid);
-      allow create: if isTeacherOrAdmin();
+      allow write: if isAdmin() || (isInstructor() && resource.data.instructorId == request.auth.uid);
+      allow create: if isInstructorOrAdmin();
     }
     
     // Submissions collection - assignment submissions
     match /submissions/{submissionId} {
       allow read: if isAuthenticated() && (
         isAdmin() || 
-        (isTeacher() && resource.data.teacherId == request.auth.uid) ||
+        (isInstructor() && resource.data.instructorId == request.auth.uid) ||
         (isStudent() && resource.data.studentId == request.auth.uid)
       );
       allow write: if isStudent() && resource.data.studentId == request.auth.uid;
@@ -127,8 +127,8 @@ service cloud.firestore {
     // Events collection - school events and calendar
     match /events/{eventId} {
       allow read: if isAuthenticated();
-      allow write: if isTeacherOrAdmin();
-      allow create: if isTeacherOrAdmin();
+      allow write: if isInstructorOrAdmin();
+      allow create: if isInstructorOrAdmin();
     }
     
     // Default deny rule for any other collections

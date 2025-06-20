@@ -15,7 +15,7 @@ interface UserProfile {
   firstName: string;
   lastName: string;
   address: string;
-  role: "Administrator" | "Teacher" | "Student" | "Parent";
+  role: "Administrator" | "Instructor" | "Student" | "Parent";
   createdAt: any;
   updatedAt: any;
 }
@@ -24,8 +24,8 @@ interface Course {
   id?: string;
   name: string;
   description: string;
-  teacherId: string;
-  teacherName: string;
+  instructorId: string;
+  instructorName: string;
   subject: string;
   grade: string;
   students: string[];
@@ -45,7 +45,7 @@ interface Student {
   updatedAt: any;
 }
 
-interface Teacher {
+interface Instructor {
   id?: string;
   firstName: string;
   lastName: string;
@@ -74,8 +74,8 @@ export const onUserCreate = onDocumentCreated(
       await auth.setCustomUserClaims(userId, {role: userData.role});
 
       // Create role-specific document
-      if (userData.role === "Teacher") {
-        const teacherData: Teacher = {
+      if (userData.role === "Instructor") {
+        const instructorData: Instructor = {
           firstName: userData.firstName,
           lastName: userData.lastName,
           email: "", // Will be updated when available
@@ -84,7 +84,7 @@ export const onUserCreate = onDocumentCreated(
           createdAt: event.data?.createTime || new Date(),
           updatedAt: event.data?.createTime || new Date(),
         };
-        await db.collection("teachers").doc(userId).set(teacherData);
+        await db.collection("instructors").doc(userId).set(instructorData);
       } else if (userData.role === "Student") {
         const studentData: Student = {
           firstName: userData.firstName,
@@ -157,7 +157,7 @@ export const createCourse = onCall(async (request) => {
   const userDoc = await db.collection("users").doc(uid).get();
   const userData = userDoc.data() as UserProfile;
 
-  if (!["Administrator", "Teacher"].includes(userData.role)) {
+  if (!["Administrator", "Instructor"].includes(userData.role)) {
     throw new Error("Unauthorized to create courses");
   }
 
@@ -171,8 +171,8 @@ export const createCourse = onCall(async (request) => {
 
     const courseRef = await db.collection("courses").add(course);
 
-    // Update teacher's courses list
-    await db.collection("teachers").doc(courseData.teacherId).update({
+    // Update instructor's courses list
+    await db.collection("instructors").doc(courseData.instructorId).update({
       courses: FieldValue.arrayUnion(courseRef.id),
       updatedAt: new Date(),
     });
@@ -203,9 +203,9 @@ export const getUserCourses = onCall(async (request) => {
       // Admins can see all courses
       const coursesSnapshot = await db.collection("courses").get();
       courses = coursesSnapshot.docs.map((doc) => ({id: doc.id, ...doc.data()}));
-    } else if (userData.role === "Teacher") {
-      // Teachers see their courses
-      const coursesSnapshot = await db.collection("courses").where("teacherId", "==", uid).get();
+    } else if (userData.role === "Instructor") {
+      // Instructors see their courses
+      const coursesSnapshot = await db.collection("courses").where("instructorId", "==", uid).get();
       courses = coursesSnapshot.docs.map((doc) => ({id: doc.id, ...doc.data()}));
     } else if (userData.role === "Student") {
       // Students see enrolled courses
@@ -231,7 +231,7 @@ export const getUserCourses = onCall(async (request) => {
 // Student Management Functions
 // =============================================================================
 
-// Get all students (Admin/Teacher only)
+// Get all students (Admin/Instructor only)
 export const getStudents = onCall(async (request) => {
   const uid = request.auth?.uid;
 
@@ -243,7 +243,7 @@ export const getStudents = onCall(async (request) => {
   const userDoc = await db.collection("users").doc(uid).get();
   const userData = userDoc.data() as UserProfile;
 
-  if (!["Administrator", "Teacher"].includes(userData.role)) {
+  if (!["Administrator", "Instructor"].includes(userData.role)) {
     throw new Error("Unauthorized to view students");
   }
 
@@ -271,7 +271,7 @@ export const enrollStudentInCourse = onCall(async (request) => {
   const userDoc = await db.collection("users").doc(uid).get();
   const userData = userDoc.data() as UserProfile;
 
-  if (!["Administrator", "Teacher"].includes(userData.role)) {
+  if (!["Administrator", "Instructor"].includes(userData.role)) {
     throw new Error("Unauthorized to enroll students");
   }
 
@@ -297,11 +297,11 @@ export const enrollStudentInCourse = onCall(async (request) => {
 });
 
 // =============================================================================
-// Teacher Management Functions
+// Instructor Management Functions
 // =============================================================================
 
-// Get all teachers (Admin only)
-export const getTeachers = onCall(async (request) => {
+// Get all instructors (Admin only)
+export const getInstructors = onCall(async (request) => {
   const uid = request.auth?.uid;
 
   if (!uid) {
@@ -313,17 +313,17 @@ export const getTeachers = onCall(async (request) => {
   const userData = userDoc.data() as UserProfile;
 
   if (userData.role !== "Administrator") {
-    throw new Error("Unauthorized to view teachers");
+    throw new Error("Unauthorized to view instructors");
   }
 
   try {
-    const teachersSnapshot = await db.collection("teachers").get();
-    const teachers = teachersSnapshot.docs.map((doc) => ({id: doc.id, ...doc.data()}));
+    const instructorsSnapshot = await db.collection("instructors").get();
+    const instructors = instructorsSnapshot.docs.map((doc) => ({id: doc.id, ...doc.data()}));
 
-    return {teachers};
+    return {instructors};
   } catch (error) {
-    logger.error("Error getting teachers:", error);
-    throw new Error("Failed to get teachers");
+    logger.error("Error getting instructors:", error);
+    throw new Error("Failed to get instructors");
   }
 });
 
@@ -340,16 +340,16 @@ export const getDashboardStats = onCall(async (request) => {
   }
 
   try {
-    const [studentsSnapshot, teachersSnapshot, coursesSnapshot, adminsSnapshot] = await Promise.all([
+    const [studentsSnapshot, instructorsSnapshot, coursesSnapshot, adminsSnapshot] = await Promise.all([
       db.collection("students").get(),
-      db.collection("teachers").get(),
+      db.collection("instructors").get(),
       db.collection("courses").get(),
       db.collection("users").where("role", "==", "Administrator").get(),
     ]);
 
     const stats = {
       totalStudents: studentsSnapshot.size,
-      totalTeachers: teachersSnapshot.size,
+      totalInstructors: instructorsSnapshot.size,
       totalCourses: coursesSnapshot.size,
       totalAdmins: adminsSnapshot.size,
     };
@@ -502,4 +502,38 @@ export const testFunction = onCall(async (request) => {
     timestamp: new Date().toISOString(),
     data: request.data,
   };
+});
+
+// =============================================================================
+// Migration Functions
+// =============================================================================
+
+// Data migration function (Admin only)
+export const runTeacherToInstructorMigration = onCall(async (request) => {
+  const uid = request.auth?.uid;
+
+  if (!uid) {
+    throw new Error("Authentication required");
+  }
+
+  // Verify authorization - only administrators can run migrations
+  const userDoc = await db.collection("users").doc(uid).get();
+  const userData = userDoc.data() as UserProfile;
+
+  if (userData.role !== "Administrator") {
+    throw new Error("Unauthorized - only administrators can run migrations");
+  }
+
+  try {
+    // Import the migration function
+    const {migrateTeachersToInstructors} = await import("./migration.js");
+
+    await migrateTeachersToInstructors();
+
+    logger.info("Migration completed successfully");
+    return {success: true, message: "Migration from teachers to instructors completed successfully"};
+  } catch (error) {
+    logger.error("Migration failed:", error);
+    throw new Error("Migration failed: " + (error as Error).message);
+  }
 });
