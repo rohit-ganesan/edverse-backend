@@ -1,24 +1,22 @@
-import * as admin from "firebase-admin";
-
 /**
- * Initialize Firebase Admin SDK
- * This should be called once at the start of the application
+ * Firebase Admin SDK - COMMENTED OUT FOR SUPABASE MIGRATION
+ * This file has been replaced by lib/supabase.ts
+ * Keeping for reference during migration
+ *
+ * Original Firebase code:
+ * 
+ * import * as admin from "firebase-admin";
+ * 
+ * if (!admin.apps.length) {
+ *   admin.initializeApp();
+ * }
+ * 
+ * export const db = admin.firestore();
+ * export const auth = admin.auth();
+ * export const storage = admin.storage();
  */
-if (!admin.apps.length) {
-  admin.initializeApp();
-}
 
-/**
- * Firestore database instance
- */
-export const db = admin.firestore();
-
-/**
- * Firebase Auth instance
- */
-export const auth = admin.auth();
-
-/**
- * Firebase Storage instance
- */
-export const storage = admin.storage();
+// Placeholder export to prevent import errors
+export const db = null;
+export const auth = null;
+export const storage = null;

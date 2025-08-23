@@ -1,58 +1,102 @@
 import {onCall} from "firebase-functions/v2/https";
 import * as logger from "firebase-functions/logger";
-import {db} from "../lib/firebase";
-import {COLLECTIONS} from "../lib/collections";
-import {UserProfile} from "../lib/types";
+import {supabase, SupabaseUtils} from "../lib/supabase";
+import {TABLES} from "../lib/collections";
+import {Course} from "../lib/types";
 import {requireAuth, handleError} from "../lib/errors";
 
 /**
- * Gets courses for the authenticated user based on their role
+ * Gets courses for the authenticated user based on their role using Supabase
  * - Instructors: courses they teach
  * - Students: courses they're enrolled in
  * - Administrators: all courses
  *
+ * @param request.data.filters - Optional filters (active, subject, etc.)
  * @returns Promise<{courses: Course[]}>
  */
 export const getUserCourses = onCall(async (request) => {
   const uid = requireAuth(request);
+  const {filters = {}} = request.data || {};
 
   try {
-    const userDoc = await db.collection(COLLECTIONS.USERS).doc(uid).get();
-    const userData = userDoc.data() as UserProfile;
+    const userProfile = await SupabaseUtils.getUserProfile(uid);
+    let courses: Course[] = [];
 
-    let courses: any[] = [];
-
-    if (userData.role === "Instructor") {
+    if (userProfile.role === "Instructor") {
       // Get courses taught by this instructor
-      const coursesSnapshot = await db
-        .collection(COLLECTIONS.COURSES)
-        .where("instructorId", "==", uid)
-        .get();
-      courses = coursesSnapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      }));
-    } else if (userData.role === "Student") {
+      const {data, error} = await supabase
+        .from(TABLES.COURSES)
+        .select("*")
+        .eq("instructor_id", uid)
+        .eq("is_active", filters.active !== false) // Default to active only
+        .order("created_at", {ascending: false});
+
+      if (error) {
+        logger.error("Error fetching instructor courses:", error);
+        throw error;
+      }
+
+      courses = data || [];
+    } else if (userProfile.role === "Student") {
       // Get courses the student is enrolled in
-      const coursesSnapshot = await db
-        .collection(COLLECTIONS.COURSES)
-        .where("students", "array-contains", uid)
-        .get();
-      courses = coursesSnapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      }));
-    } else if (userData.role === "Administrator") {
+      const {data, error} = await supabase
+        .from(TABLES.COURSES)
+        .select("*")
+                  .contains("students", [uid])
+        .eq("is_active", filters.active !== false)
+        .order("created_at", {ascending: false});
+
+      if (error) {
+        logger.error("Error fetching student courses:", error);
+        throw error;
+      }
+
+      courses = data || [];
+    } else if (userProfile.role === "Administrator") {
       // Administrators can see all courses
-      const coursesSnapshot = await db.collection(COLLECTIONS.COURSES).get();
-      courses = coursesSnapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      }));
+      let query = supabase
+        .from(TABLES.COURSES)
+        .select("*");
+
+      // Apply filters
+      if (filters.active !== false) {
+        query = query.eq("is_active", true);
+      }
+      
+      if (filters.subject) {
+        query = query.eq("subject", filters.subject);
+      }
+
+      if (filters.instructor_id) {
+        query = query.eq("instructor_id", filters.instructor_id);
+      }
+
+      if (filters.grade) {
+        query = query.eq("grade", filters.grade);
+      }
+
+      const {data, error} = await query.order("created_at", {ascending: false});
+
+      if (error) {
+        logger.error("Error fetching all courses:", error);
+        throw error;
+      }
+
+      courses = data || [];
     }
 
-    logger.info(`Retrieved ${courses.length} courses for user ${uid}`);
-    return {courses};
+    // Apply additional client-side filters if needed
+    if (filters.search) {
+      const searchTerm = filters.search.toLowerCase();
+            courses = courses.filter(course =>
+        course.name.toLowerCase().includes(searchTerm) ||
+        course.description.toLowerCase().includes(searchTerm) ||
+        course.subject.toLowerCase().includes(searchTerm)
+      );
+    }
+
+    logger.info(`Retrieved ${courses.length} courses for user ${uid} (role: ${userProfile.role})`);
+    return {courses, userRole: userProfile.role};
   } catch (error) {
     handleError(error, "getUserCourses", "Failed to get user courses");
   }
