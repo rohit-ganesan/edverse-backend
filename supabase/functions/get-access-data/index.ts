@@ -37,6 +37,15 @@ const PLAN_FEATURES: Record<string, string[]> = {
   ],
 };
 
+// Plan rank for neededPlan enforcement
+const PLAN_RANKS: Record<string, number> = {
+  'free': 0,
+  'starter': 1,
+  'growth': 2,
+  'scale': 3,
+  'enterprise': 4
+};
+
 serve(async (req) => {
   // Handle CORS preflight requests
   if (req.method === 'OPTIONS') {
@@ -131,7 +140,7 @@ serve(async (req) => {
       )
     }
 
-    // Get ALL tenant features (not just enabled ones)
+    // Get ALL tenant features (enabled=false means "disable" only)
     const { data: tenantFeatures, error: featuresError } = await supabaseClient
       .from('tenant_features')
       .select('feature, enabled')
@@ -148,15 +157,43 @@ serve(async (req) => {
       )
     }
 
-    // Compute effective features (plan ⊕ overrides)
-    const base = new Set(PLAN_FEATURES[tenantMember.tenants.plan] ?? []);
-    for (const row of tenantFeatures ?? []) {
-      if (row.enabled) base.add(row.feature);
-      else base.delete(row.feature);
-    }
-    const effectiveFeatures = Array.from(base);
+    // Get active grants for this tenant
+    const { data: activeGrants, error: grantsError } = await supabaseClient
+      .from('tenant_feature_grants')
+      .select('feature, reason, expires_at')
+      .eq('tenant_id', tenantMember.tenants.id)
+      .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
+      .gte('starts_at', new Date().toISOString())
 
-    // Map role to capabilities with missing admin/finance/parent capabilities
+    if (grantsError) {
+      console.error('Error fetching active grants:', grantsError)
+      return new Response(
+        JSON.stringify({ error: 'Failed to fetch active grants' }),
+        { 
+          status: 500, 
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
+        }
+      )
+    }
+
+    // Compute effective features: plan ⊖ disables ⊕ active grants
+    const planFeatures = new Set(PLAN_FEATURES[tenantMember.tenants.plan] ?? []);
+    
+    // Remove features that are disabled by tenant_features (enabled=false)
+    for (const row of tenantFeatures ?? []) {
+      if (!row.enabled) {
+        planFeatures.delete(row.feature);
+      }
+    }
+    
+    // Add features from active grants
+    for (const grant of activeGrants ?? []) {
+      planFeatures.add(grant.feature);
+    }
+    
+    const effectiveFeatures = Array.from(planFeatures);
+
+    // Map role to capabilities with aligned admissions role
     const roleCapabilities: Record<string, string[]> = {
       owner: ['*'],
       admin: [
@@ -176,10 +213,11 @@ serve(async (req) => {
         'classes.view','classes.take_attendance','results.enter','notices.send',
         'students.view','courses.view','attendance.view','attendance.mark','results.view','fees.view_overview','notices.view',
       ],
+      // Aligned admissions role capabilities
       admissions: ['students.view','students.crud','admissions.view','admissions.crud'],
       finance: [
         'fees.view_overview','fees.record_manual','fees.export','payments.view',
-        'fees.online','fees.reconcile' // or 'fees.structures.advanced' if you prefer that key
+        'fees.online','fees.reconcile'
       ],
       parent: ['portal.parent','students.view','results.view','attendance.view','notices.view'],
       student: ['portal.student','courses.view','results.view','attendance.view','notices.view'],
@@ -197,6 +235,8 @@ serve(async (req) => {
       role: accessData.role,
       featureCount: accessData.features.length,
       capabilityCount: accessData.capabilities.length,
+      grantsCount: activeGrants?.length || 0,
+      disabledFeatures: tenantFeatures?.filter(f => !f.enabled).length || 0
     })
 
     return new Response(
