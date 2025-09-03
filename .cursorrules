@@ -1,29 +1,31 @@
 ````yaml
-# Phase 1: Backend Firebase Services .cursorrules
+# EdVerse Backend: Pure Supabase Edge Functions .cursorrules
 
 # Code Style and Structure
 - All backend code in TypeScript with `strict` mode enabled.
-- Organize Cloud Functions in `src/functions/` by domain:
-  - Phase 1 only implements `auth` functions (e.g. `assignRole`).
-  - Filename matches export name (e.g. `src/functions/auth/assignRole.ts`).
-- One named export per file:  
+- Organize Edge Functions in `supabase/functions/` by feature:
+  - Each function in its own directory (e.g. `create-course/`, `get-users/`).
+  - Filename is always `index.ts` within the function directory.
+- Use Deno-compatible imports with full URLs:
   ```ts
-  export const assignRole = functions.https.onCall(async (data, ctx) => { … });
+  import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
+  import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 ````
 
-* Shared utilities (e.g. logger, validators) live in `src/functions/lib/`.
+* Shared utilities live in `supabase/functions/_shared/`.
 
 # Project Configuration
 
-* Use absolute imports from `src/functions/` (configure `tsconfig.json` paths).
-* Initialize Firebase Admin SDK once in `src/functions/lib/firebase.ts`:
+* Use ES modules and Deno-compatible imports.
+* Initialize Supabase client in each function:
 
   ```ts
-  import * as admin from 'firebase-admin';
-  admin.initializeApp();
-  export const db = admin.firestore();
+  const supabaseClient = createClient(
+    Deno.env.get('SUPABASE_URL') ?? '',
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+  )
   ```
-* Store secrets (Stripe, Twilio) in environment config (`firebase functions:config:set …`).
+* Store secrets in Supabase environment variables.
 
 # TypeScript Usage
 
@@ -31,73 +33,74 @@
 * Explicitly type all function parameters and return values.
 * Use string-literal unions instead of enums (e.g. `'student' | 'instructor'`).
 
-# Firebase Integration
+# Supabase Integration
 
-* Phase 1 uses only `https.onCall` functions for authenticated RPCs.
-* In each `onCall`, validate `ctx.auth` before business logic:
+* All functions use HTTP endpoints with JWT authentication.
+* In each function, validate JWT token before business logic:
 
   ```ts
-  if (!ctx.auth) {
-    throw new functions.https.HttpsError('unauthenticated', 'Must be signed in');
+  const token = authorization.replace('Bearer ', '')
+  const { data: { user }, error: authError } = await supabaseClient.auth.getUser(token)
+  if (authError || !user) {
+    return new Response(JSON.stringify({ error: 'Invalid token' }), { status: 401 })
   }
   ```
-* Centralize Firestore collection names in `src/functions/lib/collections.ts`.
+* Use Row Level Security (RLS) policies for data access control.
 
-# Firestore Schema (Phase 1)
+# Database Schema
 
-* Collections:
-
-  * `instructorInvites/{code}`
-  * `users/{uid}`
-* Define path constants:
-
-  ```ts
-  export const INVITES = 'instructorInvites';
-  export const USERS   = 'users';
-  ```
+* Tables:
+  * `users` - User profiles and authentication
+  * `instructors` - Instructor-specific data
+  * `students` - Student-specific data  
+  * `courses` - Course information
+  * `notifications` - System notifications
+* All tables use UUID primary keys and snake_case naming.
 
 # Error Handling
 
-* Wrap logic in `try/catch` and throw `HttpsError` with appropriate code:
+* Wrap logic in `try/catch` and return proper HTTP responses:
 
   ```ts
   try { … }
-  catch (err) {
-    logger.error('assignRole failed', { error: err });
-    throw new functions.https.HttpsError('internal', 'Role assignment failed');
+  catch (error) {
+    console.error('Function failed:', error);
+    return new Response(
+      JSON.stringify({ error: 'Internal server error' }), 
+      { status: 500, headers: corsHeaders }
+    );
   }
   ```
 
 # Testing
 
-* Write Jest tests in `src/functions/__tests__/auth/assignRole.test.ts`.
-* Use Firebase Emulator Suite to run functions and Firestore locally.
-* Mock `context.auth` and Firestore in unit tests.
+* Test functions locally using `supabase functions serve`.
+* Use curl or Postman to test HTTP endpoints.
+* Test with real JWT tokens from Supabase Auth.
 
 # CI/CD
 
-* GitHub Actions for `src/functions/`:
+* GitHub Actions for Edge Functions:
 
-  1. Checkout & install
-  2. Run `npm run lint:functions` → fail on warnings
-  3. Run Jest tests → fail on <90% coverage
-  4. Build TS (`tsc --build functions/tsconfig.json`)
-  5. Deploy to dev on `main` merge:
+  1. Checkout & install Supabase CLI
+  2. Run linting and type checking
+  3. Deploy to staging on PR merge
+  4. Deploy to production on main merge:
 
      ```bash
-     firebase deploy --only functions --project $DEV_PROJECT
+     supabase functions deploy --project-ref $PRODUCTION_PROJECT
      ```
 
 # Documentation
 
-* Each function file begins with a TSDoc comment describing:
+* Each function file begins with a comment describing:
 
-  * Trigger type (`https.onCall`)
+  * HTTP method and endpoint
   * Expected input & output
-  * Permission requirements
-* Maintain `docs/functions.md` with:
+  * Authentication requirements
+* Maintain comprehensive API documentation with:
 
-  * Auth function list
-  * Firestore schema overview
-  * Emulator & deploy instructions
+  * Function list and descriptions
+  * Database schema overview
+  * Deployment instructions
 
