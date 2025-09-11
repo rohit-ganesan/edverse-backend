@@ -11,30 +11,37 @@ interface AccessData {
   capabilities: string[];
 }
 
-// MVP: Simplified 3-tier plan structure 
+// MVP: Simplified 3-tier plan structure - synced with frontend planFeatures.ts
 const PLAN_FEATURES: Record<string, string[]> = {
   free: [
     'students.view','courses.view','classes.view',
     'attendance.view','results.view','notices.view','fees.view',
   ],
   starter: [
-    // inherits free
     'students.view','courses.view','classes.view',
     'attendance.view','results.view','notices.view','fees.view',
-    // adds
-    'attendance.record','results.enter','notices.send',
-    'staff.invite','settings.integrations',
-    // basic portals
+    'students.create','students.update','students.delete',
+    'courses.create','courses.update','courses.delete',
+    'classes.create','classes.update','classes.delete','classes.reschedule',
+    'attendance.record','attendance.import',
+    'results.enter','results.publish','results.export',
+    'notices.send',
+    'fees.record_manual','fees.export',
+    'staff.invite','org.manage','settings.integrations',
     'portal.parent','portal.student',
   ],
   growth: [
-    // inherits starter
     'students.view','courses.view','classes.view',
     'attendance.view','results.view','notices.view','fees.view',
-    'attendance.record','results.enter','notices.send',
-    'staff.invite','settings.integrations',
+    'students.create','students.update','students.delete',
+    'courses.create','courses.update','courses.delete',
+    'classes.create','classes.update','classes.delete','classes.reschedule',
+    'attendance.record','attendance.import',
+    'results.enter','results.publish','results.export',
+    'notices.send',
+    'fees.record_manual','fees.export',
+    'staff.invite','org.manage','settings.integrations',
     'portal.parent','portal.student',
-    // growth-only
     'analytics.view',
   ],
 };
@@ -125,7 +132,7 @@ serve(async (req) => {
         plan: 'free',
         role: 'student', // Default to student instead of teacher
         features: PLAN_FEATURES.free,
-        capabilities: ['classes.view', 'attendance.view', 'attendance.record', 'results.view', 'results.enter', 'notices.view', 'notices.send', 'students.view', 'courses.view', 'fees.view'],
+        capabilities: [], // Empty for unauthenticated users to prevent accidental access
       }
 
       return new Response(
@@ -158,25 +165,19 @@ serve(async (req) => {
       .eq('tenant_id', tenantMember.tenants.id)
 
     if (featuresError) {
-      console.error('Error fetching tenant features:', featuresError)
-      return new Response(
-        JSON.stringify({ error: 'Failed to fetch tenant features' }),
-        { 
-          status: 500, 
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-        }
-      )
+      console.warn('tenant_features read failed; proceeding with plan defaults', featuresError)
     }
 
     // Get active grants for this tenant (if table exists)
     let activeGrants: any[] = []
     try {
+      const nowIso = new Date().toISOString();
       const { data: grantsData, error: grantsError } = await supabaseClient
         .from('tenant_feature_grants')
-        .select('feature, reason, expires_at')
+        .select('feature, reason, starts_at, expires_at')
         .eq('tenant_id', tenantMember.tenants.id)
-        .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
-        .gte('starts_at', new Date().toISOString())
+        .lte('starts_at', nowIso)
+        .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
 
       if (grantsError) {
         console.warn('Error fetching active grants (table may not exist):', grantsError)
@@ -208,11 +209,33 @@ serve(async (req) => {
       planFeatures.add(grant.feature);
     }
     
-    const effectiveFeatures = Array.from(planFeatures);
+    const effectiveFeatures = Array.from(planFeatures).sort();
 
-    // Map role to capabilities with canonical resource.verb pattern
+    // IMPORTANT: roleCapabilities is plan-agnostic. Plan gating MUST be enforced via features/neededPlan.
+    // Do NOT put analytics.view (or other plan-gated features) here. Use features per plan.
+    // Map role to capabilities with canonical resource.verb pattern - MVP-only set
     const roleCapabilities: Record<string, string[]> = {
-      owner: ['*'],
+      owner: [
+        // All Admin capabilities plus billing rights (explicit list ensures plan-gating still works)
+        // Students
+        'students.view','students.create','students.update','students.delete',
+        // Courses
+        'courses.view','courses.create','courses.update','courses.delete',
+        // Classes
+        'classes.view','classes.create','classes.update','classes.delete','classes.reschedule',
+        // Attendance
+        'attendance.view','attendance.record','attendance.import',
+        // Results
+        'results.view','results.enter','results.publish','results.export',
+        // Notices
+        'notices.view','notices.send',
+        // Fees
+        'fees.view','fees.record_manual','fees.export',
+        // Admin ops
+        'staff.invite','org.manage','settings.integrations',
+        // Owner-only
+        'billing.manage',
+      ],
       admin: [
         // Students
         'students.view','students.create','students.update','students.delete',
@@ -225,19 +248,11 @@ serve(async (req) => {
         // Results
         'results.view','results.enter','results.publish','results.export',
         // Notices
-        'notices.view','notices.send','notices.analytics',
+        'notices.view','notices.send',
         // Fees
-        'fees.view','fees.structures.basic','fees.record_manual','fees.export','fees.online','fees.reconcile',
+        'fees.view','fees.record_manual','fees.export',
         // Admin ops
-        'staff.invite','org.manage','settings.integrations','settings.branding',
-        // Analytics
-        'analytics.view','analytics.advanced',
-        // Admissions
-        'admissions.view','admissions.create','admissions.update','admissions.delete',
-        // Security / compliance
-        'audit.logs','auth.sso',
-        // Curriculum
-        'syllabus.advanced',
+        'staff.invite','org.manage','settings.integrations',
       ],
       teacher: [
         'classes.view',
@@ -248,17 +263,10 @@ serve(async (req) => {
         'courses.view',
         'fees.view',
       ],
-      admissions: [
-        'admissions.view','admissions.create','admissions.update','admissions.delete',
-        'students.view','students.create','students.update',
-      ],
       finance: [
         'fees.view',
-        'fees.structures.basic',
         'fees.record_manual',
         'fees.export',
-        'fees.online',     // plan/add-on gated
-        'fees.reconcile',  // usually enterprise
       ],
       parent: [
         'portal.parent',
@@ -283,6 +291,7 @@ serve(async (req) => {
     }
 
     console.log(`Access data retrieved for user ${user.id}:`, {
+      tenantId: tenantMember.tenants.id,
       plan: accessData.plan,
       role: accessData.role,
       featureCount: accessData.features.length,

@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS tenant_members (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'teacher', 'admissions', 'finance', 'parent', 'student')),
+    role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'teacher', 'finance', 'parent', 'student')),
     class_ids UUID[] DEFAULT '{}',
     student_ids UUID[] DEFAULT '{}',
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
@@ -208,3 +208,39 @@ INSERT INTO tenant_features (tenant_id, feature, enabled) VALUES
 ('550e8400-e29b-41d4-a716-446655440000', 'portal.parent', true),
 ('550e8400-e29b-41d4-a716-446655440000', 'api.read', true)
 ON CONFLICT (tenant_id, feature) DO NOTHING;
+
+-- =====================================================
+-- RLS POLICIES - MVP SAFETY GUARDS
+-- =====================================================
+
+-- Prevent writes on Free plan for core tables (backstop against client-side bypasses)
+-- This assumes your main tables (students, courses, classes, etc.) have tenant_id columns
+
+-- Example RLS policy for students table (adapt for your actual schema)
+-- CREATE POLICY "no_writes_on_free_students" ON students
+--   FOR INSERT, UPDATE, DELETE
+--   USING (
+--     EXISTS (
+--       SELECT 1 FROM tenants t 
+--       JOIN tenant_members tm ON t.id = tm.tenant_id 
+--       WHERE tm.user_id = auth.uid() 
+--         AND tm.tenant_id = students.tenant_id 
+--         AND t.plan != 'free'
+--     )
+--   );
+
+-- Example for courses table
+-- CREATE POLICY "no_writes_on_free_courses" ON courses
+--   FOR INSERT, UPDATE, DELETE
+--   USING (
+--     EXISTS (
+--       SELECT 1 FROM tenants t 
+--       JOIN tenant_members tm ON t.id = tm.tenant_id 
+--       WHERE tm.user_id = auth.uid() 
+--         AND tm.tenant_id = courses.tenant_id 
+--         AND t.plan != 'free'
+--     )
+--   );
+
+-- NOTE: Uncomment and adapt these policies for your actual table schema
+-- Replace 'students.tenant_id' and 'courses.tenant_id' with your actual foreign key columns

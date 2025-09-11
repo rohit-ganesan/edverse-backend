@@ -12,7 +12,7 @@ interface UserData {
   last_name: string;
   email: string;
   address?: string;
-  role: 'owner' | 'admin' | 'teacher' | 'student' | 'parent';
+  role: 'owner' | 'admin' | 'teacher' | 'finance' | 'student' | 'parent';
   
   // Role-specific info (matches our actual tables)
   school_name?: string; // For owner/admin - goes to tenant name
@@ -192,7 +192,7 @@ serve(async (req) => {
     console.log('DEBUG: userData before role validation:', userData);
     console.log('DEBUG: userData.role before validation:', userData.role);
     
-    const validRoles = ['owner', 'admin', 'teacher', 'student', 'parent'];
+    const validRoles = ['owner', 'admin', 'teacher', 'finance', 'parent', 'student'];
     const tenantRole = validRoles.includes(userData.role) ? userData.role : 'student';
     
     if (!validRoles.includes(userData.role)) {
