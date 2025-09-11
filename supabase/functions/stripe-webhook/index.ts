@@ -22,7 +22,7 @@ const STRIPE_PRICE_TO_FEATURE: Record<string, string> = {
   // Admissions add-on
   'price_admissions': 'admissions.view',
   // Advanced syllabus add-on
-  'price_syllabus_advanced': 'syllabus-advanced',
+  'price_syllabus_advanced': 'syllabus.advanced',
 };
 
 // Stripe webhook events we care about

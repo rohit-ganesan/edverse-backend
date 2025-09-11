@@ -190,15 +190,15 @@ INSERT INTO tenant_members (tenant_id, user_id, role) VALUES
 ('550e8400-e29b-41d4-a716-446655440000', '550e8400-e29b-41d4-a716-446655440008', 'student')
 ON CONFLICT (tenant_id, user_id) DO NOTHING;
 
--- Insert sample tenant features (Growth plan features)
+-- Insert sample tenant features (Growth plan features) - Updated to canonical resource.verb
 INSERT INTO tenant_features (tenant_id, feature, enabled) VALUES 
 ('550e8400-e29b-41d4-a716-446655440000', 'attendance.view', true),
-('550e8400-e29b-41d4-a716-446655440000', 'attendance.mark', true),
+('550e8400-e29b-41d4-a716-446655440000', 'attendance.record', true),
 ('550e8400-e29b-41d4-a716-446655440000', 'results.view', true),
 ('550e8400-e29b-41d4-a716-446655440000', 'classes.view', true),
 ('550e8400-e29b-41d4-a716-446655440000', 'courses.view', true),
 ('550e8400-e29b-41d4-a716-446655440000', 'students.view', true),
-('550e8400-e29b-41d4-a716-446655440000', 'fees.view_overview', true),
+('550e8400-e29b-41d4-a716-446655440000', 'fees.view', true),
 ('550e8400-e29b-41d4-a716-446655440000', 'fees.online', true),
 ('550e8400-e29b-41d4-a716-446655440000', 'fees.reminders.email', true),
 ('550e8400-e29b-41d4-a716-446655440000', 'notices.view', true),

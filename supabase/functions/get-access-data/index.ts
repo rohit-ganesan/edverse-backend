@@ -11,19 +11,20 @@ interface AccessData {
   capabilities: string[];
 }
 
-// Canonical plan features map
+// Canonical plan features map - Updated to match frontend resource.verb pattern
 const PLAN_FEATURES: Record<string, string[]> = {
   free: [
     'students.view', 'courses.view', 'classes.view',
-    'attendance.view', 'attendance.mark',
+    'attendance.view', 'attendance.record',
     'results.view', 'notices.view', 'notices.send',
-    'fees.view_overview', 'fees.structures.basic', 'fees.record_manual',
+    'fees.view', 'fees.structures.basic', 'fees.record_manual',
     'settings.integrations', 'org.manage', 'staff.invite'
   ],
   starter: [
-    'attendance.bulk_import', 'results.enter', 'results.export',
-    'classes.crud', 'classes.reschedule', 'courses.crud', 'courses.export',
-    'students.crud', 'analytics.basic'
+    'attendance.import', 'results.enter', 'results.export',
+    'classes.create', 'classes.update', 'classes.delete', 'classes.reschedule', 
+    'courses.create', 'courses.update', 'courses.delete', 'courses.export',
+    'students.create', 'students.update', 'students.delete', 'analytics.view'
   ],
   growth: [
     'portal.parent', 'fees.online', 'notices.analytics', 'analytics.view',
@@ -33,7 +34,7 @@ const PLAN_FEATURES: Record<string, string[]> = {
     'audit.logs', 'auth.sso', 'fees.reconcile', 'fees.reminders.smswa', 'api.rw'
   ],
   enterprise: [
-    'settings.branding', 'admissions.view', 'syllabus-advanced', 'admissions.stages', 'admissions.templates'
+    'settings.branding', 'admissions.view', 'admissions.create', 'admissions.update', 'admissions.delete', 'syllabus.advanced'
   ],
 };
 
@@ -104,17 +105,28 @@ serve(async (req) => {
         )
       `)
       .eq('user_id', user.id)
-      .order('last_accessed', { ascending: false })
       .limit(1)
       .maybeSingle()
 
-    if (memberError || !tenantMember) {
+    if (memberError) {
+      console.error('Error fetching tenant member:', memberError)
+      return new Response(
+        JSON.stringify({ error: 'Failed to fetch tenant membership' }),
+        { 
+          status: 500, 
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
+        }
+      )
+    }
+
+    if (!tenantMember) {
+      console.log('User not in any tenant, returning default access for user:', user.id)
       // User not in any tenant, return default access
       const defaultAccess: AccessData = {
         plan: 'free',
-        role: 'teacher',
+        role: 'student', // Default to student instead of teacher
         features: PLAN_FEATURES.free,
-        capabilities: ['classes.view', 'classes.take_attendance', 'results.enter', 'notices.send', 'students.view', 'courses.view', 'attendance.view', 'attendance.mark', 'results.view', 'fees.view_overview', 'notices.view'],
+        capabilities: ['classes.view', 'attendance.view', 'attendance.record', 'results.view', 'results.enter', 'notices.view', 'notices.send', 'students.view', 'courses.view', 'fees.view'],
       }
 
       return new Response(
@@ -157,23 +169,25 @@ serve(async (req) => {
       )
     }
 
-    // Get active grants for this tenant
-    const { data: activeGrants, error: grantsError } = await supabaseClient
-      .from('tenant_feature_grants')
-      .select('feature, reason, expires_at')
-      .eq('tenant_id', tenantMember.tenants.id)
-      .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
-      .gte('starts_at', new Date().toISOString())
+    // Get active grants for this tenant (if table exists)
+    let activeGrants: any[] = []
+    try {
+      const { data: grantsData, error: grantsError } = await supabaseClient
+        .from('tenant_feature_grants')
+        .select('feature, reason, expires_at')
+        .eq('tenant_id', tenantMember.tenants.id)
+        .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
+        .gte('starts_at', new Date().toISOString())
 
-    if (grantsError) {
-      console.error('Error fetching active grants:', grantsError)
-      return new Response(
-        JSON.stringify({ error: 'Failed to fetch active grants' }),
-        { 
-          status: 500, 
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-        }
-      )
+      if (grantsError) {
+        console.warn('Error fetching active grants (table may not exist):', grantsError)
+        activeGrants = [] // Default to empty array if table doesn't exist
+      } else {
+        activeGrants = grantsData || []
+      }
+    } catch (error) {
+      console.warn('Exception fetching active grants (table may not exist):', error)
+      activeGrants = [] // Default to empty array if table doesn't exist
     }
 
     // Compute effective features: plan ⊖ disables ⊕ active grants
@@ -193,34 +207,69 @@ serve(async (req) => {
     
     const effectiveFeatures = Array.from(planFeatures);
 
-    // Map role to capabilities with aligned admissions role
+    // Map role to capabilities with canonical resource.verb pattern
     const roleCapabilities: Record<string, string[]> = {
       owner: ['*'],
       admin: [
-        // READ (route access)
-        'students.view','courses.view','classes.view','attendance.view','results.view','notices.view','fees.view_overview',
-        // WRITE / MGMT
-        'courses.crud','classes.crud','classes.reschedule',
-        'attendance.mark','attendance.bulk_import',
-        'results.enter','results.publish','results.export',
-        'fees.record_manual','fees.export',
-        'staff.invite','org.manage','settings.integrations',
-        // Growth / Enterprise (caps only; plan still gates)
-        'analytics.view','notices.analytics','fees.online',
-        'admissions.view','audit.logs','auth.sso','settings.branding','syllabus-advanced',
+        // Students
+        'students.view','students.create','students.update','students.delete',
+        // Courses
+        'courses.view','courses.create','courses.update','courses.delete',
+        // Classes
+        'classes.view','classes.create','classes.update','classes.delete','classes.reschedule',
+        // Attendance
+        'attendance.view','attendance.record','attendance.import',
+        // Results
+        'results.view','results.enter','results.publish','results.export',
+        // Notices
+        'notices.view','notices.send','notices.analytics',
+        // Fees
+        'fees.view','fees.structures.basic','fees.record_manual','fees.export','fees.online','fees.reconcile',
+        // Admin ops
+        'staff.invite','org.manage','settings.integrations','settings.branding',
+        // Analytics
+        'analytics.view','analytics.advanced',
+        // Admissions
+        'admissions.view','admissions.create','admissions.update','admissions.delete',
+        // Security / compliance
+        'audit.logs','auth.sso',
+        // Curriculum
+        'syllabus.advanced',
       ],
       teacher: [
-        'classes.view','classes.take_attendance','results.enter','notices.send',
-        'students.view','courses.view','attendance.view','attendance.mark','results.view','fees.view_overview','notices.view',
+        'classes.view',
+        'attendance.view','attendance.record',
+        'results.view','results.enter',
+        'notices.view','notices.send',
+        'students.view',
+        'courses.view',
+        'fees.view',
       ],
-      // Aligned admissions role capabilities
-      admissions: ['students.view','students.crud','admissions.view','admissions.crud'],
+      admissions: [
+        'admissions.view','admissions.create','admissions.update','admissions.delete',
+        'students.view','students.create','students.update',
+      ],
       finance: [
-        'fees.view_overview','fees.record_manual','fees.export','payments.view',
-        'fees.online','fees.reconcile'
+        'fees.view',
+        'fees.structures.basic',
+        'fees.record_manual',
+        'fees.export',
+        'fees.online',     // plan/add-on gated
+        'fees.reconcile',  // usually enterprise
       ],
-      parent: ['portal.parent','students.view','results.view','attendance.view','notices.view'],
-      student: ['portal.student','courses.view','results.view','attendance.view','notices.view'],
+      parent: [
+        'portal.parent',
+        'portal.parent.attendance.view',
+        'portal.parent.results.view',
+        'portal.parent.notices.view',
+      ],
+      student: [
+        'portal.student',
+        'portal.student.courses.view',
+        'portal.student.results.view',
+        'portal.student.attendance.view',
+        'portal.student.notices.view',
+      ],
     }
 
     const accessData: AccessData = {
