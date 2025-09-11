@@ -6,23 +6,21 @@ console.log("Stripe Webhook function started")
 
 // Stripe Price ID to Feature mapping
 // TODO: Replace with actual Stripe price IDs when available
+// MVP: Simplified feature mapping for 3-tier structure
+// TODO: Re-enable post-MVP for advanced features  
 const STRIPE_PRICE_TO_FEATURE: Record<string, string> = {
-  // Online Payments add-on
-  'price_online_payments': 'fees.online',
-  // SMS/WhatsApp reminders add-on
-  'price_sms_reminders': 'fees.reminders.smswa',
-  // Advanced analytics add-on
-  'price_advanced_analytics': 'analytics.advanced',
-  // SSO add-on
-  'price_sso': 'auth.sso',
-  // Audit logs add-on
-  'price_audit_logs': 'audit.logs',
-  // Branding add-on
-  'price_branding': 'settings.branding',
-  // Admissions add-on
-  'price_admissions': 'admissions.view',
-  // Advanced syllabus add-on
-  'price_syllabus_advanced': 'syllabus.advanced',
+  // Growth tier features only for MVP
+  'price_analytics': 'analytics.view',
+  
+  // TODO: Post-MVP add-ons
+  // 'price_online_payments': 'fees.online',
+  // 'price_sms_reminders': 'fees.reminders.smswa', 
+  // 'price_advanced_analytics': 'analytics.advanced',
+  // 'price_sso': 'auth.sso',
+  // 'price_audit_logs': 'audit.logs',
+  // 'price_branding': 'settings.branding',
+  // 'price_admissions': 'admissions.view',
+  // 'price_syllabus_advanced': 'syllabus.advanced',
 };
 
 // Stripe webhook events we care about

@@ -11,40 +11,39 @@ interface AccessData {
   capabilities: string[];
 }
 
-// Canonical plan features map - Updated to match frontend resource.verb pattern
+// MVP: Simplified 3-tier plan structure 
 const PLAN_FEATURES: Record<string, string[]> = {
   free: [
-    'students.view', 'courses.view', 'classes.view',
-    'attendance.view', 'attendance.record',
-    'results.view', 'notices.view', 'notices.send',
-    'fees.view', 'fees.structures.basic', 'fees.record_manual',
-    'settings.integrations', 'org.manage', 'staff.invite'
+    'students.view','courses.view','classes.view',
+    'attendance.view','results.view','notices.view','fees.view',
   ],
   starter: [
-    'attendance.import', 'results.enter', 'results.export',
-    'classes.create', 'classes.update', 'classes.delete', 'classes.reschedule', 
-    'courses.create', 'courses.update', 'courses.delete', 'courses.export',
-    'students.create', 'students.update', 'students.delete', 'analytics.view'
+    // inherits free
+    'students.view','courses.view','classes.view',
+    'attendance.view','results.view','notices.view','fees.view',
+    // adds
+    'attendance.record','results.enter','notices.send',
+    'staff.invite','settings.integrations',
+    // basic portals
+    'portal.parent','portal.student',
   ],
   growth: [
-    'portal.parent', 'fees.online', 'notices.analytics', 'analytics.view',
-    'fees.reminders.email', 'api.read'
-  ],
-  scale: [
-    'audit.logs', 'auth.sso', 'fees.reconcile', 'fees.reminders.smswa', 'api.rw'
-  ],
-  enterprise: [
-    'settings.branding', 'admissions.view', 'admissions.create', 'admissions.update', 'admissions.delete', 'syllabus.advanced'
+    // inherits starter
+    'students.view','courses.view','classes.view',
+    'attendance.view','results.view','notices.view','fees.view',
+    'attendance.record','results.enter','notices.send',
+    'staff.invite','settings.integrations',
+    'portal.parent','portal.student',
+    // growth-only
+    'analytics.view',
   ],
 };
 
-// Plan rank for neededPlan enforcement
+// Plan rank for neededPlan enforcement - MVP: 3 tiers only
 const PLAN_RANKS: Record<string, number> = {
   'free': 0,
   'starter': 1,
   'growth': 2,
-  'scale': 3,
-  'enterprise': 4
 };
 
 serve(async (req) => {
@@ -191,7 +190,11 @@ serve(async (req) => {
     }
 
     // Compute effective features: plan ⊖ disables ⊕ active grants
-    const planFeatures = new Set(PLAN_FEATURES[tenantMember.tenants.plan] ?? []);
+    // MVP: Only support free/starter/growth plans
+    const validPlan = ['free', 'starter', 'growth'].includes(tenantMember.tenants.plan) 
+      ? tenantMember.tenants.plan 
+      : 'free';
+    const planFeatures = new Set(PLAN_FEATURES[validPlan] ?? []);
     
     // Remove features that are disabled by tenant_features (enabled=false)
     for (const row of tenantFeatures ?? []) {
@@ -273,7 +276,7 @@ serve(async (req) => {
     }
 
     const accessData: AccessData = {
-      plan: tenantMember.tenants.plan,
+      plan: validPlan, // Use validated plan
       role: tenantMember.role,
       features: effectiveFeatures,
       capabilities: roleCapabilities[tenantMember.role] || [],
