@@ -3,7 +3,7 @@
 # API ENDPOINT TESTING SCRIPT
 # ============================================================================
 # Test pricing system endpoints for production readiness
-# Usage: ./test-api-endpoints.sh <supabase-project-ref> [jwt-token]
+# Usage: ./test-api-endpoints.sh <supabase-project-ref> [jwt-token] [tenant-id]
 # ============================================================================
 
 set -e
@@ -17,6 +17,7 @@ NC='\033[0m' # No Color
 
 PROJECT_REF=${1:-"your-project-ref"}
 JWT_TOKEN=${2:-""}
+TENANT_ID=${3:-""}
 BASE_URL="https://${PROJECT_REF}.functions.supabase.co"
 
 echo -e "${BLUE}🧪 Testing EdVerse Pricing API Endpoints${NC}"
@@ -118,7 +119,7 @@ fi
 echo ""
 
 # ============================================================================
-# Test 3: Subscription Creation (Requires Auth)
+# Test 3: Access + Subscription Creation (Requires Auth)
 # ============================================================================
 
 echo -e "${YELLOW}💳 Test 3: Start Subscription (Auth Required)${NC}"
@@ -128,6 +129,9 @@ if [ -z "$JWT_TOKEN" ]; then
   echo "   To test subscription creation, provide a JWT token as second argument:"
   echo "   ./test-api-endpoints.sh $PROJECT_REF <jwt-token>"
 else
+  echo "GET $BASE_URL/get-access-data"
+  access=$(curl -s -w "%{http_code}" -H "Authorization: Bearer $JWT_TOKEN" "$BASE_URL/get-access-data")
+  echo "Access response HTTP: ${access: -3}"
   echo "POST $BASE_URL/start-subscription"
   
   # Test without auth (should fail)
