@@ -52,26 +52,17 @@ serve(async (req) => {
     // Parse request body for filters
     const { filters = {} } = await req.json() || {}
 
-    // Check user authorization - only administrators can view all courses
-    const { data: userProfile, error: profileError } = await supabaseClient
-      .from('users')
-      .select('role')
-      .eq('id', user.id)
+    // Resolve caller's active tenant membership
+    const { data: member, error: memberErr } = await supabaseClient
+      .from('tenant_members')
+      .select('tenant_id, role')
+      .eq('user_id', user.id)
+      .eq('status', 'active')
       .single()
 
-    if (profileError || !userProfile) {
+    if (memberErr || !member) {
       return new Response(
-        JSON.stringify({ error: 'User profile not found' }),
-        { 
-          status: 404, 
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-        }
-      )
-    }
-
-    if (userProfile.role !== 'Administrator') {
-      return new Response(
-        JSON.stringify({ error: 'Insufficient permissions. Only administrators can view all courses.' }),
+        JSON.stringify({ error: 'Active tenant membership required' }),
         { 
           status: 403, 
           headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
@@ -80,7 +71,7 @@ serve(async (req) => {
     }
 
     // Build query
-    let query = supabaseClient.from('courses').select('*')
+    let query = supabaseClient.from('courses').select('*').eq('tenant_id', member.tenant_id)
 
     // Apply filters
     if (filters.active !== false) {

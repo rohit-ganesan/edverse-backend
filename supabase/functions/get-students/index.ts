@@ -14,18 +14,20 @@ serve(async (req) => {
 
   try {
     // Create a Supabase client with the Auth context of the function
-    const supabaseClient = createClient(
+    const serviceClient = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        global: {
-          headers: { Authorization: req.headers.get('Authorization')! },
-        },
-      }
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
+      { auth: { autoRefreshToken: false, persistSession: false } }
     )
 
     // Get the user from the auth context
-    const { data: { user }, error: authError } = await supabaseClient.auth.getUser()
+    const authHeader = req.headers.get('Authorization') ?? ''
+    const jwt = authHeader.replace('Bearer ', '')
+    const { data: { user }, error: authError } = await createClient(
+      Deno.env.get('SUPABASE_URL') ?? '',
+      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
+      { global: { headers: { Authorization: `Bearer ${jwt}` } } }
+    ).auth.getUser()
     
     if (authError || !user) {
       return new Response(
@@ -39,36 +41,23 @@ serve(async (req) => {
 
     const { filters = {} } = await req.json() || {}
 
-    // Verify user is authorized to view students
-    const { data: userProfile, error: profileError } = await supabaseClient
-      .from('users')
-      .select('role')
-      .eq('id', user.id)
+    // Resolve caller's active tenant membership
+    const { data: member, error: memberErr } = await serviceClient
+      .from('tenant_members')
+      .select('tenant_id, role')
+      .eq('user_id', user.id)
+      .eq('status', 'active')
       .single()
 
-    if (profileError) {
+    if (memberErr || !member) {
       return new Response(
-        JSON.stringify({ error: 'Failed to get user profile' }),
-        { 
-          status: 500, 
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-        }
-      )
-    }
-
-    // Only administrators and instructors can view students
-    if (!['Administrator', 'Instructor'].includes(userProfile.role)) {
-      return new Response(
-        JSON.stringify({ error: 'Permission denied. Only administrators and instructors can view students.' }),
-        { 
-          status: 403, 
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-        }
+        JSON.stringify({ error: 'Active tenant membership required' }),
+        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
 
     // Build query
-    let query = supabaseClient.from('students').select('*')
+    let query = serviceClient.from('students').select('*').eq('tenant_id', member.tenant_id)
 
     // Apply filters
     if (filters.grade) {

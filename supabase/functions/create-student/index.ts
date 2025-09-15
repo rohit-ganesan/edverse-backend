@@ -62,30 +62,24 @@ serve(async (req) => {
       )
     }
 
-    // Check user authorization - only administrators can create students
-    const { data: userProfile, error: profileError } = await supabaseClient
-      .from('users')
-      .select('role')
-      .eq('id', user.id)
+    // Resolve caller's active tenant membership and role
+    const { data: member, error: memberErr } = await supabaseClient
+      .from('tenant_members')
+      .select('tenant_id, role, status')
+      .eq('user_id', user.id)
+      .eq('status', 'active')
       .single()
 
-    if (profileError || !userProfile) {
+    if (memberErr || !member) {
       return new Response(
-        JSON.stringify({ error: 'User profile not found' }),
-        { 
-          status: 404, 
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-        }
+        JSON.stringify({ error: 'Active tenant membership required' }),
+        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
-
-    if (userProfile.role !== 'Administrator') {
+    if (!['owner','admin'].includes(member.role)) {
       return new Response(
-        JSON.stringify({ error: 'Insufficient permissions. Only administrators can create students.' }),
-        { 
-          status: 403, 
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-        }
+        JSON.stringify({ error: 'Only owner/admin can create students' }),
+        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
 
@@ -113,7 +107,7 @@ serve(async (req) => {
       first_name: studentData.firstName || studentData.first_name || '',
       last_name: studentData.lastName || studentData.last_name || '',
       address: studentData.address || '',
-      role: 'Student',
+      role: 'student',
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     }
@@ -138,6 +132,7 @@ serve(async (req) => {
     // Create student-specific record
     const studentRecordData = {
       id: createdUser.id,
+      tenant_id: member.tenant_id,
       first_name: createdUser.first_name,
       last_name: createdUser.last_name,
       email: createdUser.email,

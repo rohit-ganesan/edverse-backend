@@ -62,25 +62,26 @@ serve(async (req) => {
       )
     }
 
-    // Check user authorization
-    const { data: userProfile, error: profileError } = await supabaseClient
-      .from('users')
-      .select('role')
-      .eq('id', user.id)
+    // Resolve caller's active tenant membership
+    const { data: member, error: memberErr } = await supabaseClient
+      .from('tenant_members')
+      .select('tenant_id, role')
+      .eq('user_id', user.id)
+      .eq('status', 'active')
       .single()
 
-    if (profileError || !userProfile) {
+    if (memberErr || !member) {
       return new Response(
-        JSON.stringify({ error: 'User profile not found' }),
+        JSON.stringify({ error: 'Active tenant membership required' }),
         { 
-          status: 404, 
+          status: 403, 
           headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
         }
       )
     }
 
     // Only administrators can delete courses
-    if (userProfile.role !== 'Administrator') {
+    if (!['owner','admin'].includes(member.role)) {
       return new Response(
         JSON.stringify({ error: 'Insufficient permissions. Only administrators can delete courses.' }),
         { 
@@ -95,6 +96,7 @@ serve(async (req) => {
       .from('courses')
       .select('*')
       .eq('id', courseId)
+      .eq('tenant_id', member.tenant_id)
       .single()
 
     if (courseError || !existingCourse) {

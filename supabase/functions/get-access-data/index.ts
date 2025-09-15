@@ -103,6 +103,7 @@ serve(async (req) => {
       .from('tenant_members')
       .select(`
         role,
+        status,
         tenants!inner(
           id,
           name,
@@ -111,6 +112,7 @@ serve(async (req) => {
         )
       `)
       .eq('user_id', user.id)
+      .eq('status', 'active')
       .limit(1)
       .maybeSingle()
 

@@ -36,16 +36,18 @@ serve(async (req) => {
     // Create a Supabase client with the Auth context of the function
     const supabaseClient = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
-      {
-        global: {
-          headers: { Authorization: req.headers.get('Authorization')! },
-        },
-      }
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
+      { auth: { autoRefreshToken: false, persistSession: false } }
     )
 
     // Get the user from the auth context
-    const { data: { user }, error: authError } = await supabaseClient.auth.getUser()
+    const authHeader = req.headers.get('Authorization') ?? ''
+    const jwt = authHeader.replace('Bearer ', '')
+    const { data: { user }, error: authError } = await createClient(
+      Deno.env.get('SUPABASE_URL') ?? '',
+      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
+      { global: { headers: { Authorization: `Bearer ${jwt}` } } }
+    ).auth.getUser()
     
     if (authError || !user) {
       return new Response(
@@ -60,25 +62,26 @@ serve(async (req) => {
     const { courseData }: { courseData: CourseData } = await req.json()
 
     // Verify user is authorized to create courses
-    const { data: userProfile, error: profileError } = await supabaseClient
-      .from('users')
-      .select('role, first_name, last_name')
-      .eq('id', user.id)
+    const { data: member, error: memberErr } = await supabaseClient
+      .from('tenant_members')
+      .select('tenant_id, role')
+      .eq('user_id', user.id)
+      .eq('status', 'active')
       .single()
 
-    if (profileError) {
+    if (memberErr || !member) {
       return new Response(
-        JSON.stringify({ error: 'Failed to get user profile' }),
+        JSON.stringify({ error: 'Active tenant membership required' }),
         { 
-          status: 500, 
+          status: 403, 
           headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
         }
       )
     }
 
-    if (!['Administrator', 'Instructor'].includes(userProfile.role)) {
+    if (!['owner','admin','teacher'].includes(member.role)) {
       return new Response(
-        JSON.stringify({ error: 'Permission denied. Only administrators and instructors can create courses.' }),
+        JSON.stringify({ error: 'Permission denied. Only owner/admin/teacher can create courses.' }),
         { 
           status: 403, 
           headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
@@ -90,9 +93,9 @@ serve(async (req) => {
     const course = {
       name: courseData.title || courseData.name, // Support both field names for backward compatibility
       description: courseData.description,
+      tenant_id: member.tenant_id,
       instructor_id: courseData.instructor_id || courseData.instructorId || user.id,
-      instructor_name: courseData.instructor_name || courseData.instructorName || 
-        `${userProfile.first_name} ${userProfile.last_name}`,
+      instructor_name: courseData.instructor_name || courseData.instructorName || 'Unknown',
       subject: courseData.subject,
       grade: courseData.grade,
       students: [], // Changed from enrolled_students to students

@@ -62,18 +62,19 @@ serve(async (req) => {
       )
     }
 
-    // Check user authorization
-    const { data: userProfile, error: profileError } = await supabaseClient
-      .from('users')
-      .select('role')
-      .eq('id', user.id)
+    // Resolve caller's active tenant membership
+    const { data: member, error: memberErr } = await supabaseClient
+      .from('tenant_members')
+      .select('tenant_id, role')
+      .eq('user_id', user.id)
+      .eq('status', 'active')
       .single()
 
-    if (profileError || !userProfile) {
+    if (memberErr || !member) {
       return new Response(
-        JSON.stringify({ error: 'User profile not found' }),
+        JSON.stringify({ error: 'Active tenant membership required' }),
         { 
-          status: 404, 
+          status: 403, 
           headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
         }
       )
@@ -84,6 +85,7 @@ serve(async (req) => {
       .from('courses')
       .select('*')
       .eq('id', courseId)
+      .eq('tenant_id', member.tenant_id)
       .single()
 
     if (courseError || !existingCourse) {
@@ -97,7 +99,8 @@ serve(async (req) => {
     }
 
     // Authorization: Only admins or the course instructor can update
-    if (userProfile.role !== 'Administrator' && existingCourse.instructor_id !== user.id) {
+    const isAdmin = ['owner','admin'].includes(member.role)
+    if (!isAdmin && existingCourse.instructor_id !== user.id) {
       return new Response(
         JSON.stringify({ error: 'Insufficient permissions. Only administrators or course instructors can update courses.' }),
         { 
@@ -127,7 +130,7 @@ serve(async (req) => {
     if (courseData.is_active !== undefined) updateData.is_active = courseData.is_active
 
     // Update instructor if provided (only admins can change instructor)
-    if (courseData.instructorId && userProfile.role === 'Administrator') {
+    if (courseData.instructorId && isAdmin) {
       updateData.instructor_id = courseData.instructorId
       
       // Get instructor name

@@ -62,31 +62,18 @@ serve(async (req) => {
       )
     }
 
-    // Check user authorization
-    const { data: userProfile, error: profileError } = await supabaseClient
-      .from('users')
-      .select('role')
-      .eq('id', user.id)
+    // Resolve caller's active tenant membership and role
+    const { data: member, error: memberErr } = await supabaseClient
+      .from('tenant_members')
+      .select('tenant_id, role, status')
+      .eq('user_id', user.id)
+      .eq('status', 'active')
       .single()
 
-    if (profileError || !userProfile) {
+    if (memberErr || !member) {
       return new Response(
-        JSON.stringify({ error: 'User profile not found' }),
-        { 
-          status: 404, 
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-        }
-      )
-    }
-
-    // Authorization: Only admins or the student themselves can update
-    if (userProfile.role !== 'Administrator' && user.id !== studentId) {
-      return new Response(
-        JSON.stringify({ error: 'Insufficient permissions. Only administrators or the student themselves can update student profiles.' }),
-        { 
-          status: 403, 
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-        }
+        JSON.stringify({ error: 'Active tenant membership required' }),
+        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
 
@@ -95,6 +82,7 @@ serve(async (req) => {
       .from('students')
       .select('*')
       .eq('id', studentId)
+      .eq('tenant_id', member.tenant_id)
       .single()
 
     if (studentError || !existingStudent) {
@@ -122,11 +110,22 @@ serve(async (req) => {
     if (studentData.parentEmail) updateData.parent_email = studentData.parentEmail
     if (studentData.parent_email) updateData.parent_email = studentData.parent_email
 
+    // Authorization: owner/admin or the student themself
+    const isAdmin = ['owner','admin'].includes(member.role)
+    const isSelf = user.id === studentId
+    if (!isAdmin && !isSelf) {
+      return new Response(
+        JSON.stringify({ error: 'Insufficient permissions.' }),
+        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
+
     // Update the student record
     const { data: updatedStudent, error: updateError } = await supabaseClient
       .from('students')
       .update(updateData)
       .eq('id', studentId)
+      .eq('tenant_id', member.tenant_id)
       .select()
       .single()
 

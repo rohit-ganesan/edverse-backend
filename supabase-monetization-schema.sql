@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS tenant_members (
     tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'teacher', 'finance', 'parent', 'student')),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','invited','suspended')),
     class_ids UUID[] DEFAULT '{}',
     student_ids UUID[] DEFAULT '{}',
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
@@ -191,6 +192,7 @@ INSERT INTO tenant_members (tenant_id, user_id, role) VALUES
 ON CONFLICT (tenant_id, user_id) DO NOTHING;
 
 -- Insert sample tenant features (Growth plan features) - Updated to canonical resource.verb
+-- MVP seed (Growth: analytics only; no fees.online)
 INSERT INTO tenant_features (tenant_id, feature, enabled) VALUES 
 ('550e8400-e29b-41d4-a716-446655440000', 'attendance.view', true),
 ('550e8400-e29b-41d4-a716-446655440000', 'attendance.record', true),
@@ -199,11 +201,10 @@ INSERT INTO tenant_features (tenant_id, feature, enabled) VALUES
 ('550e8400-e29b-41d4-a716-446655440000', 'courses.view', true),
 ('550e8400-e29b-41d4-a716-446655440000', 'students.view', true),
 ('550e8400-e29b-41d4-a716-446655440000', 'fees.view', true),
-('550e8400-e29b-41d4-a716-446655440000', 'fees.online', true),
-('550e8400-e29b-41d4-a716-446655440000', 'fees.reminders.email', true),
+-- Removed fees.online from MVP
 ('550e8400-e29b-41d4-a716-446655440000', 'notices.view', true),
 ('550e8400-e29b-41d4-a716-446655440000', 'notices.send', true),
-('550e8400-e29b-41d4-a716-446655440000', 'notices.analytics', true),
+-- Keep only analytics.view per MVP
 ('550e8400-e29b-41d4-a716-446655440000', 'analytics.view', true),
 ('550e8400-e29b-41d4-a716-446655440000', 'portal.parent', true),
 ('550e8400-e29b-41d4-a716-446655440000', 'api.read', true)
