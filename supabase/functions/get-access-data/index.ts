@@ -16,6 +16,8 @@ const PLAN_FEATURES: Record<string, string[]> = {
   free: [
     'students.view','courses.view','classes.view',
     'attendance.view','results.view','notices.view','fees.view',
+    // allow admin screens visibility for owners/admins even on Free
+    'staff.invite','org.manage','settings.integrations',
   ],
   starter: [
     'students.view','courses.view','classes.view',
