@@ -9,6 +9,8 @@ interface AccessData {
   role: string;
   features: string[];
   capabilities: string[];
+  trial_ends_at: string | null;
+  tenant_name: string | null;
 }
 
 // MVP: Simplified 3-tier plan structure - synced with frontend planFeatures.ts
@@ -110,7 +112,8 @@ serve(async (req) => {
           id,
           name,
           plan,
-          status
+          status,
+          trial_ends_at
         )
       `)
       .eq('user_id', user.id)
@@ -137,6 +140,8 @@ serve(async (req) => {
         role: 'student', // Default to student instead of teacher
         features: PLAN_FEATURES.free,
         capabilities: [], // Empty for unauthenticated users to prevent accidental access
+        trial_ends_at: null,
+        tenant_name: null,
       }
 
       return new Response(
@@ -292,6 +297,8 @@ serve(async (req) => {
       role: tenantMember.role,
       features: effectiveFeatures,
       capabilities: roleCapabilities[tenantMember.role] || [],
+      trial_ends_at: tenantMember.tenants.trial_ends_at || null,
+      tenant_name: tenantMember.tenants.name || null,
     }
 
     console.log(`Access data retrieved for user ${user.id}:`, {
@@ -301,7 +308,8 @@ serve(async (req) => {
       featureCount: accessData.features.length,
       capabilityCount: accessData.capabilities.length,
       grantsCount: activeGrants?.length || 0,
-      disabledFeatures: tenantFeatures?.filter(f => !f.enabled).length || 0
+      disabledFeatures: tenantFeatures?.filter(f => !f.enabled).length || 0,
+      trial_ends_at: accessData.trial_ends_at,
     })
 
     return new Response(
