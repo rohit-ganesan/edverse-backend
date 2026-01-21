@@ -100,6 +100,10 @@ BEGIN
     'trial_ends_at', v_tenant_member.trial_ends_at
   );
 
+  -- Log computed access data
+  RAISE NOTICE '[JWT_SYNC] Computed access for user %: role=%, plan=%, tenant_id=%, features_count=%', 
+    p_user_id, v_tenant_member.role, v_plan, v_tenant_member.tenant_id, array_length(v_features, 1);
+
   RETURN v_access_data;
 END;
 $$;
@@ -123,6 +127,9 @@ BEGIN
   -- Compute access data
   v_access_data := compute_user_access(p_user_id);
 
+  -- Log sync attempt
+  RAISE NOTICE '[JWT_SYNC] Starting JWT metadata sync for user %', p_user_id;
+
   -- Get Supabase configuration from environment variables
   -- These should be set in Supabase dashboard: Settings > Database > Custom Config
   -- Or use: ALTER DATABASE postgres SET app.supabase_url = '...';
@@ -138,20 +145,29 @@ BEGIN
 
   -- Call Edge Function to sync JWT using pg_net
   -- The Edge Function will handle the Supabase Auth Admin API call
-  PERFORM net.http_post(
-    url := v_supabase_url || '/functions/v1/sync-jwt-metadata',
-    headers := jsonb_build_object(
-      'Content-Type', 'application/json',
-      'Authorization', 'Bearer ' || v_service_key
-    ),
-    body := jsonb_build_object(
-      'user_id', p_user_id::TEXT,
-      'access_data', v_access_data
-    )
-  );
+  BEGIN
+    PERFORM net.http_post(
+      url := v_supabase_url || '/functions/v1/sync-jwt-metadata',
+      headers := jsonb_build_object(
+        'Content-Type', 'application/json',
+        'Authorization', 'Bearer ' || v_service_key
+      ),
+      body := jsonb_build_object(
+        'user_id', p_user_id::TEXT,
+        'access_data', v_access_data
+      )
+    );
 
-  -- Log the sync (optional, for debugging)
-  RAISE NOTICE 'JWT metadata sync initiated for user %', p_user_id;
+    -- Log successful sync initiation
+    RAISE NOTICE '[JWT_SYNC] Successfully initiated JWT sync for user % (role=%, plan=%, tenant=%)', 
+      p_user_id, 
+      v_access_data->>'role',
+      v_access_data->>'plan',
+      v_access_data->>'tenant_id';
+  EXCEPTION
+    WHEN OTHERS THEN
+      RAISE WARNING '[JWT_SYNC] Failed to call Edge Function for user %: %', p_user_id, SQLERRM;
+  END;
 
 EXCEPTION
   WHEN OTHERS THEN
@@ -172,6 +188,7 @@ SET search_path = public
 AS $$
 DECLARE
   v_member RECORD;
+  v_count INT := 0;
 BEGIN
   -- Sync JWT for all active members of the tenant
   FOR v_member IN
@@ -181,7 +198,10 @@ BEGIN
       AND status = 'active'
   LOOP
     PERFORM sync_jwt_metadata(v_member.user_id);
+    v_count := v_count + 1;
   END LOOP;
+  
+  RAISE NOTICE '[JWT_SYNC] Synced JWT for % members of tenant %', v_count, p_tenant_id;
 END;
 $$;
 
@@ -198,7 +218,11 @@ AS $$
 BEGIN
   -- Only sync if status is active
   IF NEW.status = 'active' THEN
+    RAISE NOTICE '[JWT_SYNC] Trigger: tenant_members INSERT for user %, role=%, tenant=%', 
+      NEW.user_id, NEW.role, NEW.tenant_id;
     PERFORM sync_jwt_metadata(NEW.user_id);
+  ELSE
+    RAISE NOTICE '[JWT_SYNC] Trigger: tenant_members INSERT skipped (status=%, not active)', NEW.status;
   END IF;
   RETURN NEW;
 END;
@@ -221,6 +245,11 @@ BEGIN
   IF (OLD.role IS DISTINCT FROM NEW.role) OR 
      (OLD.status IS DISTINCT FROM NEW.status) OR
      (OLD.tenant_id IS DISTINCT FROM NEW.tenant_id) THEN
+    RAISE NOTICE '[JWT_SYNC] Trigger: tenant_members UPDATE for user % - role: % -> %, status: % -> %, tenant: % -> %', 
+      NEW.user_id, 
+      OLD.role, NEW.role,
+      OLD.status, NEW.status,
+      OLD.tenant_id, NEW.tenant_id;
     -- Sync for both old and new to handle tenant changes
     IF OLD.user_id IS NOT NULL THEN
       PERFORM sync_jwt_metadata(OLD.user_id);
@@ -251,6 +280,8 @@ SECURITY DEFINER
 AS $$
 BEGIN
   -- Sync to remove tenant access
+  RAISE NOTICE '[JWT_SYNC] Trigger: tenant_members DELETE for user %, role=%, tenant=%', 
+    OLD.user_id, OLD.role, OLD.tenant_id;
   PERFORM sync_jwt_metadata(OLD.user_id);
   RETURN OLD;
 END;
@@ -267,9 +298,17 @@ RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
 AS $$
+DECLARE
+  v_member_count INT;
 BEGIN
   -- If plan changed, sync all members
   IF OLD.plan IS DISTINCT FROM NEW.plan THEN
+    SELECT COUNT(*) INTO v_member_count
+    FROM tenant_members
+    WHERE tenant_id = NEW.id AND status = 'active';
+    
+    RAISE NOTICE '[JWT_SYNC] Trigger: tenants UPDATE - plan changed from % to % for tenant % (syncing % members)', 
+      OLD.plan, NEW.plan, NEW.id, v_member_count;
     PERFORM sync_jwt_metadata_for_tenant(NEW.id);
   END IF;
   RETURN NEW;
